@@ -59,13 +59,13 @@ public final class Mesh {
         return hash;
     }
 
-    static void serve(Socket socket, Queue queue, String token, int timeout) {
+    static void serve(Socket socket, Queue queue, String token, int timeout, String protocol) {
         try (socket) {
             socket.setSoTimeout(timeout);
             socket.setTcpNoDelay(true);
             var in = new DataInputStream(socket.getInputStream());
             var out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
-            if (!VERSION.equals(in.readUTF()) || !MessageDigest.isEqual(
+            if (!protocol.equals(in.readUTF()) || !MessageDigest.isEqual(
                     token.getBytes(StandardCharsets.UTF_8), in.readUTF().getBytes(StandardCharsets.UTF_8))) {
                 out.writeLong(-1);
                 out.flush();
@@ -107,6 +107,10 @@ public final class Mesh {
     }
 
     static void coordinate(ServerSocket listener, Queue queue, String token, int timeout) throws IOException {
+        coordinate(listener, queue, token, timeout, VERSION);
+    }
+
+    static void coordinate(ServerSocket listener, Queue queue, String token, int timeout, String protocol) throws IOException {
         listener.setSoTimeout(200);
         var slots = new Semaphore(32);
         try (listener; var pool = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -115,7 +119,7 @@ public final class Mesh {
                     Socket s = listener.accept();
                     if (!slots.tryAcquire()) { s.close(); continue; }
                     pool.submit(() -> {
-                        try { serve(s, queue, token, timeout); }
+                        try { serve(s, queue, token, timeout, protocol); }
                         finally { slots.release(); }
                     });
                 } catch (SocketTimeoutException ignored) { /* poll completion */ }
@@ -151,13 +155,15 @@ public final class Mesh {
         String token = System.getenv("MESH_TOKEN");
         if (token == null || token.isBlank() || token.length() < 32 || token.length() > 256)
             throw new IllegalArgumentException("Set MESH_TOKEN (32-256 characters)");
-        if (args.length == 3 && args[0].equals("coordinator")) {
+        boolean fabric = args.length == 3 && args[0].equals("fabric-pilot");
+        if (args.length == 3 && (fabric || args[0].equals("coordinator"))) {
+            if (fabric && Integer.parseInt(args[2]) > 32) throw new IllegalArgumentException("Pilot limited to 32 blocks");
             Queue queue = new Queue(Integer.parseInt(args[2]));
             var listener = listen(Integer.parseInt(args[1]));
             System.out.println("Listening on " + listener.getLocalSocketAddress());
-            coordinate(listener, queue, token, 15000);
+            coordinate(listener, queue, token, fabric ? 180000 : 15000, fabric ? "HomelabMesh/fabric-pilot-1" : VERSION);
         } else if (args.length == 2 && args[0].equals("worker")) {
             System.out.println("regions=" + worker(Integer.parseInt(args[1]), token));
-        } else throw new IllegalArgumentException("Expected coordinator PORT RADIUS or worker PORT");
+        } else throw new IllegalArgumentException("Expected coordinator|fabric-pilot PORT RADIUS or worker PORT");
     }
 }

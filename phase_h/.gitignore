@@ -1,0 +1,7 @@
+*.jar
+__pycache__/
+out*/
+assets/
+*.sqlite*
+*.log
+.venv/

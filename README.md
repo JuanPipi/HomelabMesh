@@ -2,6 +2,8 @@
 
 Proyecto experimental de generación distribuida para Minecraft Java 1.21.1 con Fabric y Java 21. Incluye un planificador CSV, un simulador TCP y un mod piloto para servidores dedicados.
 
+**[Fase H · Traspaso de entidades](phase_h/README.md)** — Laboratorio con tres JVM Fabric, mundos desechables y pausas coordinadas. [Resultados](phase_h/result.json).
+
 **[Fase F.9 · Generación simultánea](lan/README.md)** — [Lanzador para Windows y tres hosts Ubuntu](dist/HomelabMesh-F9.zip) · [JAR 0.5.0-alpha.2](dist/homelabmesh-0.5.0-alpha.2.jar). Solo para mundos de prueba.
 
 [Archivo de F.8](dist/HomelabMesh-F8-Boost95.zip)

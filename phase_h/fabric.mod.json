@@ -1,0 +1,1 @@
+{"schemaVersion":1,"id":"mesh_h_lab","version":"0.6.0-alpha.1","environment":"server","entrypoints":{"server":["lab.RegionLab"]},"depends":{"fabricloader":">=0.16.14","minecraft":"1.21.1","java":">=21","fabric-lifecycle-events-v1":"*"}}

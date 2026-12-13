@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "homelabmesh",
+  "version": "0.3.0-alpha.1",
+  "name": "HomelabMesh Pilot",
+  "environment": "server",
+  "entrypoints": {"server": ["mesh.fabric.Pilot"]},
+  "depends": {
+    "fabricloader": ">=0.16.14",
+    "minecraft": "1.21.1",
+    "java": ">=21",
+    "fabric-lifecycle-events-v1": "*"
+  }
+}

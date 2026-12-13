@@ -59,7 +59,7 @@ def free_port(ip,port):
 def properties(cfg):
     main = cfg["node"]=="phytri"
     return dict(zip(("server-ip","server-port"),(cfg["ip"],25665) if main else ("127.0.0.1",0))) | {
-        "motd":"HomelabMesh F8 "+cfg["run"],"online-mode":"true","white-list":"true",
+        "motd":"HomelabMesh F9 "+cfg["run"],"online-mode":"true","white-list":"true",
         "enforce-whitelist":"true","enable-rcon":"false","enable-query":"false",
         "gamemode":"creative","difficulty":"normal","pvp":"false","max-players":1,
         "view-distance":6,"simulation-distance":4,"level-seed":20261213,
@@ -207,7 +207,7 @@ def run(cfg,pins,sources):
     try:
         if main:
             hub=sp.Popen([sys.executable,"-u","hub.py","--seed","20261213","--output","cache",
-                          "--limit","256","--follow"] + (["--compare"] if cfg.get("compare") else []),cwd=work,stdin=sp.DEVNULL,stdout=sp.PIPE,
+                          "--limit","256","--follow"] + (["--compare"] if cfg.get("compare") else []) + (["--solo"] if cfg.get("solo") else []),cwd=work,stdin=sp.DEVNULL,stdout=sp.PIPE,
                          env=dict(env,PYTHONPATH=str(work/"deps")),text=True)
             ready=json.loads(hub.stdout.readline())
             folder=work/ready["folder"]
@@ -220,7 +220,7 @@ def run(cfg,pins,sources):
                         out.flush()
                         r=json.loads(line)
                         if r["event"]=="metrics":
-                            print(f'{r["node"]}: TPS={r["tps"]:.1f} MSPT={r["mspt"]:.2f} heap={r["heap"]:.0%}',flush=True)
+                            print(f'{r["node"]}: TPS={r["tps"]:.1f} MSPT={r["mspt"]:.2f} heap={r["heap"]:.0%} JVMcores={r["cores"]:.2f}',flush=True)
                         elif r["event"] in ("published","excluded","requeue","trial","result","comparison_complete","comparison_timeout","play_mode"):
                             print(line.strip(),flush=True)
             threading.Thread(target=telemetry,daemon=True).start()

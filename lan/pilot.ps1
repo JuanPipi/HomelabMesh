@@ -7,6 +7,7 @@ param(
     [switch]$AcceptEula,
     [switch]$ImportCache,
     [switch]$Compare,
+    [switch]$Solo,
     [switch]$Boost95,
     [string[]]$StopRuns,
     [ValidateSet('phytri','atlas','nexus')][string]$Node,
@@ -77,7 +78,7 @@ if ($Node) {
     $target = $session.targets.$Node
     $cfg = @{
         player=$session.player; uuid=$session.uuid; token=$session.token; node=$Node
-        ip=$target.Split('@')[1]; run=$session.run; eula=$session.eula; import=$session.import; compare=$session.compare; boost95=$session.boost95
+        ip=$target.Split('@')[1]; run=$session.run; eula=$session.eula; import=$session.import; compare=$session.compare; solo=$session.solo; boost95=$session.boost95
     }
     $Host.UI.RawUI.WindowTitle = "HomelabMesh $Node"
     Write-Host "HomelabMesh $Node | $target | $($session.run)"
@@ -89,6 +90,7 @@ if ($Node) {
     if ($LASTEXITCODE -ne 0) {throw "SSH or pilot failed on $Node ($LASTEXITCODE)"}
     return
 }
+if ($Solo -and !$Compare) {throw 'Use -Solo with -Compare'}
 if (-not $AcceptEula) {throw 'Review https://aka.ms/MinecraftEULA and specify -AcceptEula only if you accept.'}
 if ($Player -notmatch '^[a-zA-Z0-9_]{1,16}$') {throw 'Provide the Java edition user name.'}
 $targets = @{phytri=$Primary;atlas=$Atlas;nexus=$Nexus}
@@ -133,7 +135,7 @@ $run = [guid]::NewGuid().ToString('N').Substring(0,16)
 $env:HOMELABMESH_SESSION = (@{
     targets=$targets; player=$profileMC.name; uuid=$profileMC.id; run=$run
     token=([BitConverter]::ToString($bytes).Replace('-','').ToLowerInvariant())
-    eula=$true; import=[bool]$ImportCache; compare=[bool]$Compare; boost95=[bool]$Boost95
+    eula=$true; import=[bool]$ImportCache; compare=[bool]$Compare; solo=[bool]$Solo; boost95=[bool]$Boost95
 } | ConvertTo-Json -Compress)
 try {
     foreach ($name in @('phytri','atlas','nexus')) {
@@ -149,7 +151,7 @@ foreach ($target in $targets.Values) {
 
 $address = $Primary.Split('@')[1]
 for ($attempt=0; $attempt -lt 180; $attempt++) {
-    if (Test-MeshServer $address "HomelabMesh F8 $run") {
+    if (Test-MeshServer $address "HomelabMesh F9 $run") {
         Write-Host "LAN OK: ${address}:25665 (Java 1.21.1)" -ForegroundColor Green
         if ($Compare) {Write-Host 'Wait for play_mode on PHYTRI before joining.'}
         return

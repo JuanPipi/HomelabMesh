@@ -66,6 +66,43 @@ class TestScheduling(unittest.TestCase):
         self.assertEqual(len(self.h.queue),64)
 
 
+    def test_three_parallel_lanes_and_pressure(self):
+        self.h.parallel=True
+        self.h.limit=256
+        self.report("c")
+        self.report("a",players=[[1,1]])
+        self.report("a",players=[[2,1]])
+        self.assertEqual(len(self.h.queue),75)
+        for n in "bca":
+            self.assertIn("id",self.h.assign(n,0))
+        lanes={self.h.lanes[p] for _,p,_ in self.h.leases.values()}
+        self.assertEqual(len(lanes),3)
+        self.h.cancel("a")
+        self.report("a",ms=35,players=[[2,1]])
+        self.assertEqual(self.h.assign("a",0),{})
+        self.report("a",ms=20,players=[[2,1]])
+        self.assertIn("id",self.h.assign("a",0))
+
+    def test_affinity_and_failover(self):
+        self.h.parallel=True
+        for x in (1,2,33,34):
+            self.h.add((x,0))
+        self.h.assign("a",0)
+        self.h.assign("b",0)
+        self.h.cancel("b")
+        self.report("b")
+        self.assertEqual(self.h.assign("b",0)["x"],33)
+        self.h.cancel("b")
+        self.h.cancel("a")
+        self.report("c")
+        self.assertIn("id",self.h.assign("c",0))
+
+    def test_overlap(self):
+        from hub import overlap
+        self.assertEqual(overlap([(0,4,"a"),(1,3,"b"),(2,5,"c")]),[2,2,1])
+        self.assertEqual(overlap([(0,1,"a"),(1,2,"b")]),[2,0,0])
+
+
 if __name__ == "__main__":
     with redirect_stdout(io.StringIO()):
         unittest.main()

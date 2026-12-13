@@ -39,9 +39,9 @@
     "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/0.116.1+1.21.1/fabric-api-0.116.1+1.21.1.jar",
     "7389421e498a2cf1a3fcc821af30ffdc7e3b154ba62475d2d9c8b708420faabe"
   ],
-  "mods/live.jar": [
-    "https://raw.githubusercontent.com/JuanPipi/HomelabMesh/08052cb4e2279632bd1844b100ccabc6f8038819/dist/homelabmesh-0.5.0-alpha.1.jar",
-    "19887e96eaabb3e3b55bee2b8ba3ceb75ed2b3c82f149e2c49288b1a56aec94f"
+  "mods/live9.jar": [
+    "https://raw.githubusercontent.com/JuanPipi/HomelabMesh/9ee0b851a25475deb1f40c9402b2925974fcdef2/dist/homelabmesh-0.5.0-alpha.2.jar",
+    "9e9ed6c824990d672728f2d40aa713c5e4f9e7a71cc166cf9509323a22cc40e8"
   ],
   "numpy.whl": [
     "https://files.pythonhosted.org/packages/8c/3d/1e1db36cfd41f895d266b103df00ca5b3cbe965184df824dec5c08c6b803/numpy-2.2.6-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",

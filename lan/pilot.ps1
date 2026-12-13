@@ -8,6 +8,7 @@ param(
     [switch]$ImportCache,
     [switch]$Compare,
     [switch]$Boost95,
+    [string[]]$StopRuns,
     [ValidateSet('phytri','atlas','nexus')][string]$Node,
     [switch]$CheckOnly
 )
@@ -107,6 +108,23 @@ if (@($targets.Values | ForEach-Object { $_.Split('@')[1] } | Sort-Object -Uniqu
 try { $profileMC = Invoke-RestMethod -Uri "https://api.minecraftservices.com/minecraft/profile/lookup/name/$Player" }
 catch { $profileMC = Invoke-RestMethod -Uri "https://api.mojang.com/users/profiles/minecraft/$Player" }
 if ($profileMC.name -ne $Player -or $profileMC.id -notmatch '^[a-f0-9]{32}$') {throw 'Unable to verify Minecraft profile.'}
+if ($StopRuns) {
+    foreach ($id in $StopRuns) {
+        if ($id -cnotmatch '^[0-9a-f]{16}\z') {throw 'Invalid previous run ID'}
+    }
+    $src = Encode-MeshText (Read-MeshSource 'lan/pilot.py')
+    $ids = $StopRuns -join ','
+    $stopCode = "import base64; exec(base64.b64decode('$src')); stop_runs('$ids'.split(','))"
+    foreach ($target in @($Atlas,$Nexus,$Primary)) {
+        Write-Host "Waiting for previous sessions on $target"
+        $stopCode | & ssh.exe -T -o StrictHostKeyChecking=yes -o ConnectTimeout=10 $target 'python3 -u -'
+        if ($LASTEXITCODE -ne 0) {throw "Unable to verify shutdown on $target. Launch canceled."}
+    }
+    Start-Sleep -Seconds 3
+    if ([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq 29555 }) {
+        throw 'Local port 29555 still in use. Check previous SSH windows before retrying.'
+    }
+}
 $bytes = New-Object byte[] 32
 $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
 $rng.GetBytes($bytes)

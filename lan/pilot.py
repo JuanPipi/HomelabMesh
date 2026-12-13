@@ -51,7 +51,9 @@ def runtime(root,pins):
 
 def free_port(ip,port):
     with socket.socket() as s:
+        s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
         s.bind((ip,port))
+        s.listen(1)
 
 
 def properties(cfg):
@@ -109,6 +111,44 @@ def available():
     return int(re.search(r"MemAvailable:\s+(\d+)",Path("/proc/meminfo").read_text())[1])//1024
 
 
+def wait_lock(guard, seconds=120):
+    deadline=time.monotonic()+seconds
+    announced=False
+    while True:
+        try:
+            fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            if not announced:
+                print("Waiting for previous pilot to save and exit...",flush=True)
+                announced=True
+            if time.monotonic()>=deadline:
+                raise SystemExit("Pilot still active. Check previous SSH windows and STOP the intended run. Keep pilot.lock.")
+            time.sleep(0.5)
+
+
+def stop_runs(ids):
+    root=Path.home()/".homelabmesh-f8"
+    if not ids or not all(re.fullmatch("[0-9a-f]{16}",i) for i in ids):
+        raise SystemExit("Invalid run ID")
+    if not root.exists():
+        return
+    if root.is_symlink():
+        raise SystemExit("Unexpected pilot directory")
+    for i in ids:
+        folder=root/i
+        if folder.is_dir() and not folder.is_symlink():
+            try:
+                (folder/"STOP").touch(exist_ok=False)
+            except FileExistsError:
+                if not (folder/"STOP").is_file():
+                    raise
+            print("STOP requested: "+i,flush=True)
+    with (root/"pilot.lock").open("a") as guard:
+        wait_lock(guard)
+        print("Pilot lock free",flush=True)
+
+
 def run(cfg,pins,sources):
     os.umask(0o077)
     node = cfg["node"]
@@ -126,7 +166,7 @@ def run(cfg,pins,sources):
     root=Path.home()/".homelabmesh-f8"
     root.mkdir(exist_ok=True)
     guard=(root/"pilot.lock").open("a")
-    fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    wait_lock(guard)
     free_port(cfg["ip"],25665 if main else 0)
     if main:
         free_port("127.0.0.1",29555)

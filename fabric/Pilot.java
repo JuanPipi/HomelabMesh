@@ -57,7 +57,7 @@ public final class Pilot implements DedicatedServerModInitializer {
             socket.setTcpNoDelay(true);
             var in = new DataInputStream(socket.getInputStream());
             var out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
-            out.writeUTF("HomelabMesh/fabric-pilot-1");
+            out.writeUTF("HomelabMesh/fabric-d-1");
             out.writeUTF(token);
             out.flush();
             while (true) {
@@ -65,7 +65,7 @@ public final class Pilot implements DedicatedServerModInitializer {
                 if (id == 0) return count;
                 if (id < 0) throw new IOException("Rejected by coordinator");
                 int x0 = in.readInt(), z0 = in.readInt(), x1 = in.readInt(), z1 = in.readInt();
-                if (x0 < -2 || z0 < -2 || x1 > 2 || z1 > 2 || x0 >= x1 || z0 >= z1)
+                if (x0 < 1022 || z0 < 1022 || x1 > 1026 || z1 > 1026 || x0 >= x1 || z0 >= z1)
                     throw new IOException("Outside pilot bounds");
                 long hash = 1;
                 for (int z = z0; z < z1; z++) {

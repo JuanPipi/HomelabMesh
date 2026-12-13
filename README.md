@@ -2,9 +2,21 @@
 
 Proyecto experimental de generación distribuida para Minecraft Java 1.21.1 con Fabric y Java 21. Incluye un planificador CSV, un simulador TCP y un mod piloto para servidores dedicados.
 
-## Piloto Fabric 0.3.0-alpha.1
+## Piloto Fabric 0.4.0-alpha.1
 
-El mod está desactivado por defecto. En modo piloto solicita hasta 16 chunks del Overworld cerca del origen, uno por tick, mediante la API síncrona del servidor. Puede provocar pausas, cargar vecinos y modificar el mundo. Usar exclusivamente una instancia de prueba con un mundo descartable. El coordinador recibe una confirmación de coordenadas, sin archivos de terreno. Los chunks pueden existir de antemano. Este piloto no ensambla mundos ni acredita persistencia.
+El mod está desactivado por defecto. En modo piloto solicita hasta 16 chunks del Overworld en las coordenadas de chunk 1022 a 1025 en ambos ejes, uno por tick, mediante la API síncrona del servidor. Puede provocar pausas, cargar vecinos y modificar el mundo. Usar exclusivamente una instancia de prueba con un mundo descartable. El coordinador recibe una confirmación de coordenadas, sin archivos de terreno. Los chunks pueden existir de antemano. Este piloto no ensambla mundos ni acredita persistencia.
+
+[Descargar el JAR probado](dist/homelabmesh-0.4.0-alpha.1.jar) · SHA-256 `f4a732014a0f88c2f0257658a3a221b4190741a8ebd719752c34d5697f1a72b3`
+
+### Resultado de la fase D
+
+Prueba aislada con un trabajador dedicado, semilla 20261213, Fabric API y sin mods de contenido. Tras un arranque de control con el piloto inactivo faltaban las cuatro regiones de destino. El primer pase creó los 16 chunks solicitados. Tras guardar, detener, volver a cargar con el piloto y detener de nuevo, ambos pases registraron 4 regiones, 16 chunks y 0 reintentos. La lectura de los archivos Anvil confirmó coordenadas, versión 3955 y estado `minecraft:full` en los 16 casos. La huella de estados de bloques fue idéntica en ambas lecturas:
+
+```text
+80fada464ee8a100fd67951a06d3a61a5bde5a9e48f7ad4b9b14ba4a813fe074
+```
+
+El entorno no pudo obtener la clave pública de Yggdrasil. No se probaron conexiones de jugadores. La huella excluye entidades y puntos de interés. Falta validar el ensamblado entre equipos y el modpack. La versión 0.3 sigue usando el comando anterior `fabric-pilot`. Instalá solo una versión del mod a la vez.
 
 ### Compilar y probar
 
@@ -14,9 +26,9 @@ En Linux con JDK 21, Bash, curl, unzip, OpenSSL y coreutils, desde la raíz:
 bash fabric/build.sh
 ```
 
-El script descarga dependencias oficiales en un directorio temporal, verifica SHA-256 y compila con nombres Intermediary. Ejecuta una prueba TCP con el JAR y respuestas simuladas del mundo. El resultado es `fabric/homelabmesh-0.3.0-alpha.1.jar`. Solo se empaqueta el código del mod y su descriptor.
+El script descarga dependencias oficiales en un directorio temporal, verifica SHA-256 y compila con nombres Intermediary. Ejecuta una prueba TCP con el JAR y respuestas simuladas del mundo. El resultado es `fabric/homelabmesh-0.4.0-alpha.1.jar`. Solo se empaqueta el código del mod y su descriptor.
 
-### Prueba en servidor dedicado pendiente de validación
+### Prueba en servidor dedicado
 
 1. Preparar un servidor Fabric 1.21.1 aislado con Loader 0.16.14, Fabric API 0.116.1+1.21.1 y Java 21. Colocar el JAR del piloto junto a Fabric API en mods. Revisar la EULA de Minecraft antes de iniciar el servidor.
 2. Desde la raíz del proyecto, iniciar el coordinador en una terminal de prueba:
@@ -24,7 +36,7 @@ El script descarga dependencias oficiales en un directorio temporal, verifica SH
 ```bash
 javac Mesh.java RegionPlanner.java
 export MESH_TOKEN="$(openssl rand -hex 32)"
-java Mesh fabric-pilot 29489 32 &
+java Mesh fabric-d 29489 32 &
 ```
 
 3. Esperar el mensaje Listening. Desde esa misma terminal, entrar al directorio del servidor desechable y ejecutar el lanzador con el secreto heredado:
@@ -34,6 +46,22 @@ MESH_PILOT=DISPOSABLE_WORLD MESH_PORT=29489 java -jar fabric-server-launch.jar n
 ```
 
 4. Con un único trabajador esperar `[HomelabMesh] loaded chunks=16` y `regions=4 chunks=16 retries=0`. Detener Minecraft con `stop` y ejecutar `unset MESH_TOKEN` en la terminal. Si el piloto falla, detener también el coordinador antes de repetir. Nunca mezclar este protocolo con el simulador.
+
+### Verificar la persistencia
+
+Usar Python 3.11 con `nbtlib==2.0.4` en un entorno virtual. Ejecutar siempre con el servidor detenido. Para establecer el control, iniciar primero sin MESH_PILOT, detener y ejecutar desde la raíz:
+
+```bash
+python fabric/verify.py /ruta/al/world --before
+```
+
+Si detecta chunks existentes, usar otro mundo temporal. Ejecutar el piloto, guardar con `save-all flush`, detener y verificar:
+
+```bash
+python fabric/verify.py /ruta/al/world
+```
+
+Repetir con el mismo mundo y un coordinador nuevo. Comparar ambas huellas. El verificador de solo lectura admite compresión zlib estándar. El informe TCP confirma la carga en memoria, la persistencia se valida aparte.
 
 ## Simulador TCP
 ### Probar el transporte con tres procesos locales

@@ -18,9 +18,14 @@ public final class Mesh {
         long chunks;
         int retries;
 
-        Queue(int radius) {
+        Queue(int radius) { this(radius, 0); }
+
+        Queue(int radius, int offsetRegions) {
             if (radius > 65536) throw new IllegalArgumentException("Pilot radius limit is 65536");
-            RegionPlanner.plan(radius, new int[]{1}, pending::add);
+            int delta = offsetRegions * 32;
+            RegionPlanner.plan(radius, new int[]{1}, t -> pending.add(new RegionPlanner.Task(
+                t.worker(), t.rx() + offsetRegions, t.rz() + offsetRegions,
+                t.x0() + delta, t.z0() + delta, t.x1() + delta, t.z1() + delta)));
         }
 
         synchronized long take() throws InterruptedException {
@@ -155,15 +160,16 @@ public final class Mesh {
         String token = System.getenv("MESH_TOKEN");
         if (token == null || token.isBlank() || token.length() < 32 || token.length() > 256)
             throw new IllegalArgumentException("Set MESH_TOKEN (32-256 characters)");
-        boolean fabric = args.length == 3 && args[0].equals("fabric-pilot");
+        boolean remoteArea = args.length == 3 && args[0].equals("fabric-d");
+        boolean fabric = remoteArea || (args.length == 3 && args[0].equals("fabric-pilot"));
         if (args.length == 3 && (fabric || args[0].equals("coordinator"))) {
             if (fabric && Integer.parseInt(args[2]) > 32) throw new IllegalArgumentException("Pilot limited to 32 blocks");
-            Queue queue = new Queue(Integer.parseInt(args[2]));
+            Queue queue = new Queue(Integer.parseInt(args[2]), remoteArea ? 32 : 0);
             var listener = listen(Integer.parseInt(args[1]));
             System.out.println("Listening on " + listener.getLocalSocketAddress());
-            coordinate(listener, queue, token, fabric ? 180000 : 15000, fabric ? "HomelabMesh/fabric-pilot-1" : VERSION);
+            coordinate(listener, queue, token, fabric ? 180000 : 15000, remoteArea ? "HomelabMesh/fabric-d-1" : fabric ? "HomelabMesh/fabric-pilot-1" : VERSION);
         } else if (args.length == 2 && args[0].equals("worker")) {
             System.out.println("regions=" + worker(Integer.parseInt(args[1]), token));
-        } else throw new IllegalArgumentException("Expected coordinator|fabric-pilot PORT RADIUS or worker PORT");
+        } else throw new IllegalArgumentException("Expected coordinator|fabric-pilot|fabric-d PORT RADIUS or worker PORT");
     }
 }

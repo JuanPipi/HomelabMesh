@@ -26,7 +26,7 @@ compiler=(java -m jdk.compiler/com.sun.tools.javac.Main -proc:none -source 21 -t
 java -m jdk.jartool/sun.tools.jar.Main --create --file pilot.jar -C classes . -C "$out" fabric.mod.json
 "${compiler[@]}" -cp "${cp}pilot.jar" -d tests "$out/PilotTest.java" "$out/../Mesh.java" "$out/../RegionPlanner.java"
 export MESH_TOKEN=$(openssl rand -hex 32)
-java -cp tests Mesh fabric-pilot 0 32 > log &
+java -cp tests Mesh fabric-d 0 32 > log &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 for i in {1..100}; do grep -q Listening log && break; sleep .1; done
@@ -35,4 +35,4 @@ timeout 20 java -cp "${cp}pilot.jar:tests" mesh.fabric.PilotTest "$port"
 wait "$pid"
 trap 'rm -rf "$tmp"' EXIT
 grep -Fx 'regions=4 chunks=16 retries=0' log
-mv pilot.jar "$out/homelabmesh-0.3.0-alpha.1.jar"
+mv pilot.jar "$out/homelabmesh-0.4.0-alpha.1.jar"

@@ -1,8 +1,42 @@
 # HomelabMesh
 
-Experimento de generación distribuida para Minecraft Java 1.21.1 con Fabric y Java 21. Incluye un planificador CSV y un coordinador TCP que distribuye regiones a procesos independientes. Los trabajadores recorren coordenadas y calculan una suma de comprobación de prueba. La integración Fabric y la generación de terreno siguen pendientes.
+Proyecto experimental de generación distribuida para Minecraft Java 1.21.1 con Fabric y Java 21. Incluye un planificador CSV, un simulador TCP y un mod piloto para servidores dedicados.
 
-## Probar el transporte con tres procesos locales
+## Piloto Fabric 0.3.0-alpha.1
+
+El mod está desactivado por defecto. En modo piloto solicita hasta 16 chunks del Overworld cerca del origen, uno por tick, mediante la API síncrona del servidor. Puede provocar pausas, cargar vecinos y modificar el mundo. Usar exclusivamente una instancia de prueba con un mundo descartable. El coordinador recibe una confirmación de coordenadas, sin archivos de terreno. Los chunks pueden existir de antemano. Este piloto no ensambla mundos ni acredita persistencia.
+
+### Compilar y probar
+
+En Linux con JDK 21, Bash, curl, unzip, OpenSSL y coreutils, desde la raíz:
+
+```bash
+bash fabric/build.sh
+```
+
+El script descarga dependencias oficiales en un directorio temporal, verifica SHA-256 y compila con nombres Intermediary. Ejecuta una prueba TCP con el JAR y respuestas simuladas del mundo. El resultado es `fabric/homelabmesh-0.3.0-alpha.1.jar`. Solo se empaqueta el código del mod y su descriptor.
+
+### Prueba en servidor dedicado pendiente de validación
+
+1. Preparar un servidor Fabric 1.21.1 aislado con Loader 0.16.14, Fabric API 0.116.1+1.21.1 y Java 21. Colocar el JAR del piloto junto a Fabric API en mods. Revisar la EULA de Minecraft antes de iniciar el servidor.
+2. Desde la raíz del proyecto, iniciar el coordinador en una terminal de prueba:
+
+```bash
+javac Mesh.java RegionPlanner.java
+export MESH_TOKEN="$(openssl rand -hex 32)"
+java Mesh fabric-pilot 29489 32 &
+```
+
+3. Esperar el mensaje Listening. Desde esa misma terminal, entrar al directorio del servidor desechable y ejecutar el lanzador con el secreto heredado:
+
+```bash
+MESH_PILOT=DISPOSABLE_WORLD MESH_PORT=29489 java -jar fabric-server-launch.jar nogui
+```
+
+4. Con un único trabajador esperar `[HomelabMesh] loaded chunks=16` y `regions=4 chunks=16 retries=0`. Detener Minecraft con `stop` y ejecutar `unset MESH_TOKEN` en la terminal. Si el piloto falla, detener también el coordinador antes de repetir. Nunca mezclar este protocolo con el simulador.
+
+## Simulador TCP
+### Probar el transporte con tres procesos locales
 
 Desde la raíz con Bash, OpenSSL y JDK 21, ejecutá primero el coordinador. Cuando aparezca Listening, ejecutá las últimas líneas en la misma terminal.
 

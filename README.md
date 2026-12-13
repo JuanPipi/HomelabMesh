@@ -2,6 +2,8 @@
 
 Proyecto experimental de generación distribuida para Minecraft Java 1.21.1 con Fabric y Java 21. Incluye un planificador CSV, un simulador TCP y un mod piloto para servidores dedicados.
 
+**[Fase F · Generación bajo demanda y transferencias en frío](PHASE-F.md)** — [JAR 0.5.0-alpha.1](dist/homelabmesh-0.5.0-alpha.1.jar). Laboratorio local, sin sincronización de jugadores en vivo.
+
 **[Fase E · Tres trabajadores y ensamblado](PHASE-E.md)** — Piloto local con el JAR 0.4.0-alpha.1. Uso exclusivo en mundos desechables.
 
 ## Piloto Fabric 0.4.0-alpha.1
@@ -28,7 +30,7 @@ En Linux con JDK 21, Bash, curl, unzip, OpenSSL y coreutils, desde la raíz:
 bash fabric/build.sh
 ```
 
-El script descarga dependencias oficiales en un directorio temporal, verifica SHA-256 y compila con nombres Intermediary. Ejecuta una prueba TCP con el JAR y respuestas simuladas del mundo. El resultado es `fabric/homelabmesh-0.4.0-alpha.1.jar`. Solo se empaqueta el código del mod y su descriptor.
+El script descarga dependencias oficiales en un directorio temporal, verifica SHA-256 y compila con nombres Intermediary. Ejecuta una prueba TCP con el JAR y respuestas simuladas del mundo. El código actual genera `fabric/homelabmesh-0.5.0-alpha.1.jar` y conserva el modo piloto. Solo se empaqueta el código del mod y su descriptor.
 
 ### Prueba en servidor dedicado
 

@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "mesh.fabric.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "server": ["CacheMixin"],
+  "injectors": {"defaultRequire": 1}
+}

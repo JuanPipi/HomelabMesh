@@ -7,6 +7,7 @@ param(
     [switch]$AcceptEula,
     [switch]$ImportCache,
     [switch]$Compare,
+    [switch]$Boost95,
     [ValidateSet('phytri','atlas','nexus')][string]$Node,
     [switch]$CheckOnly
 )
@@ -75,7 +76,7 @@ if ($Node) {
     $target = $session.targets.$Node
     $cfg = @{
         player=$session.player; uuid=$session.uuid; token=$session.token; node=$Node
-        ip=$target.Split('@')[1]; run=$session.run; eula=$session.eula; import=$session.import; compare=$session.compare
+        ip=$target.Split('@')[1]; run=$session.run; eula=$session.eula; import=$session.import; compare=$session.compare; boost95=$session.boost95
     }
     $Host.UI.RawUI.WindowTitle = "HomelabMesh $Node"
     Write-Host "HomelabMesh $Node | $target | $($session.run)"
@@ -114,7 +115,7 @@ $run = [guid]::NewGuid().ToString('N').Substring(0,16)
 $env:HOMELABMESH_SESSION = (@{
     targets=$targets; player=$profileMC.name; uuid=$profileMC.id; run=$run
     token=([BitConverter]::ToString($bytes).Replace('-','').ToLowerInvariant())
-    eula=$true; import=[bool]$ImportCache; compare=[bool]$Compare
+    eula=$true; import=[bool]$ImportCache; compare=[bool]$Compare; boost95=[bool]$Boost95
 } | ConvertTo-Json -Compress)
 try {
     foreach ($name in @('phytri','atlas','nexus')) {

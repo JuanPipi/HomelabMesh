@@ -79,6 +79,36 @@ def stop_process(p, game=False):
     p.wait(timeout=60)
 
 
+def memory_plan(node, ram, boost):
+    baseline={"phytri":4096,"atlas":2304,"nexus":1400}[node]
+    if ram < baseline+900:
+        raise SystemExit(f"Need at least {baseline+900} MiB available")
+    if not boost:
+        return baseline
+    # Allow for native JVM, thread stacks, buffers and the primary's Python hub.
+    native={"phytri":1536,"atlas":1024,"nexus":768}[node]
+    budget=min(ram*95//100-native,ram-900)
+    heap=(budget//64)*64
+    if heap<baseline:
+        raise SystemExit("Not enough headroom for Boost95")
+    return heap
+
+
+def cpu_scope():
+    # Relative priority inside the user manager only. Keep the full CPU burst.
+    prefix=["systemd-run","--user","--scope","--quiet","--property=CPUWeight=1900","--"]
+    try:
+        sp.run(prefix+["/usr/bin/true"],check=True,timeout=8)
+    except (OSError,sp.SubprocessError):
+        print("CPUWeight unavailable, using normal scheduling",flush=True)
+        return []
+    return prefix
+
+
+def available():
+    return int(re.search(r"MemAvailable:\s+(\d+)",Path("/proc/meminfo").read_text())[1])//1024
+
+
 def run(cfg,pins,sources):
     os.umask(0o077)
     node = cfg["node"]
@@ -100,10 +130,11 @@ def run(cfg,pins,sources):
     free_port(cfg["ip"],25665 if main else 0)
     if main:
         free_port("127.0.0.1",29555)
-    ram=int(re.search(r"MemAvailable:\s+(\d+)",Path("/proc/meminfo").read_text())[1])//1024
-    heap={"phytri":4096,"atlas":2304,"nexus":1400}[node]
-    if ram<heap+900 or shutil.disk_usage(root).free<4*1024**3:
-        raise SystemExit(f"Insufficient resources: {ram} MiB available, require {heap+900} and 4 GiB disk")
+    boost=cfg.get("boost95") is True
+    ram=available()
+    heap=memory_plan(node,ram,boost)
+    if shutil.disk_usage(root).free<4*1024**3:
+        raise SystemExit("Need 4 GiB disk")
     work=root/cfg["run"]
     work.mkdir()
     print(f"{node}: {work} | {ram} MiB free | Xmx={heap}M",flush=True)
@@ -153,7 +184,11 @@ def run(cfg,pins,sources):
                         elif r["event"] in ("published","excluded","requeue","trial","result","comparison_complete","comparison_timeout","play_mode"):
                             print(line.strip(),flush=True)
             threading.Thread(target=telemetry,daemon=True).start()
-        game=sp.Popen([java,"-Xms512M",f"-Xmx{heap}M","-XX:ActiveProcessorCount=2","-cp","*",
+        prefix=cpu_scope() if boost else []
+        if boost:
+            heap=min(heap,memory_plan(node,available(),True))
+            print(f"Boost95 Xmx={heap}M CPUWeight={'1900 requested' if prefix else 'default'}",flush=True)
+        game=sp.Popen(prefix+[java,"-Xms512M",f"-Xmx{heap}M","-XX:ActiveProcessorCount=2","-cp","*",
                        "net.fabricmc.loader.impl.launch.server.FabricServerLauncher","nogui"],
                       cwd=work,stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.STDOUT,env=env,text=True)
         def console():

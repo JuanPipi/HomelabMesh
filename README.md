@@ -1,9 +1,33 @@
 # HomelabMesh
 
-Experimento de generación distribuida para Minecraft Java 1.21.1 con Fabric y Java 21. El primer componente es un planificador local de regiones. Produce un CSV para repartir trabajo entre equipos de distinta capacidad. Todavía no ejecuta Minecraft, abre conexiones ni modifica mundos.
+Experimento de generación distribuida para Minecraft Java 1.21.1 con Fabric y Java 21. Incluye un planificador CSV y un coordinador TCP que distribuye regiones a procesos independientes. Los trabajadores recorren coordenadas y calculan una suma de comprobación de prueba. La integración Fabric y la generación de terreno siguen pendientes.
 
-## Probar con un JDK 21
+## Probar el transporte con tres procesos locales
 
+Desde la raíz con Bash, OpenSSL y JDK 21, ejecutá primero el coordinador. Cuando aparezca Listening, ejecutá las últimas líneas en la misma terminal.
+
+```bash
+javac *.java
+export MESH_TOKEN="$(openssl rand -hex 32)"
+java Mesh coordinator 29489 10000 &
+coordinator=$!
+
+for i in 1 2 3; do java Mesh worker 29489 & done
+wait "$coordinator"
+wait
+unset MESH_TOKEN
+```
+
+Resultado esperado del coordinador en una ejecución sin fallos: `regions=1600 chunks=1562500 retries=0`. El número de regiones por trabajador varía. Para probar también la recuperación ejecutá `java MeshTest`. La prueba provoca cuatro cierres de sesión deliberados y comprueba el rechazo de una credencial inválida.
+
+### Diseño y límites
+
+- El radio del coordinador se mide en bloques y admite de 1 a 65 536. Usa la geometría del planificador con una cola común. Cada sesión recibe una región por vez al quedar disponible. Los pesos del CSV solo aplican al modo offline.
+- Cada intento tiene un identificador distinto. Si se corta la sesión, vence la espera de lectura de 15 segundos o el resultado es inválido, la región vuelve a la cola. El coordinador valida el resultado antes de contabilizarlo. La suma comprueba el recorrido y carece de garantías criptográficas.
+- El estado vive en memoria. Al cerrar el coordinador se pierde el progreso. Si se van todos los trabajadores, espera nuevas conexiones. Volvé a iniciar los trabajadores que fallen. El coordinador termina al completar la cola.
+- El protocolo usa TCP sin cifrado limitado a 127.0.0.1. Para ensayar desde otra máquina de confianza, usá un túnel privado como `ssh -NT -L 127.0.0.1:29489:127.0.0.1:29489 usuario@coordinador` desde cada equipo remoto. En otra terminal de ese equipo compilá los mismos archivos, cargá el mismo secreto mediante un canal seguro y ejecutá `java Mesh worker 29489`. No publiques el puerto ni el secreto. Usá un secreto nuevo por ensayo.
+
+## Planificador offline con JDK 21
 ```sh
 java RegionPlanner.java 10000 1 1 1 > plan.csv
 javac RegionPlanner.java RegionPlannerTest.java

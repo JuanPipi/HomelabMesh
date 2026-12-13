@@ -2,9 +2,11 @@
 
 Proyecto experimental de generación distribuida para Minecraft Java 1.21.1 con Fabric y Java 21. Incluye un planificador CSV, un simulador TCP y un mod piloto para servidores dedicados.
 
+**[Fase E · Tres trabajadores y ensamblado](PHASE-E.md)** — Piloto local con el JAR 0.4.0-alpha.1. Uso exclusivo en mundos desechables.
+
 ## Piloto Fabric 0.4.0-alpha.1
 
-El mod está desactivado por defecto. En modo piloto solicita hasta 16 chunks del Overworld en las coordenadas de chunk 1022 a 1025 en ambos ejes, uno por tick, mediante la API síncrona del servidor. Puede provocar pausas, cargar vecinos y modificar el mundo. Usar exclusivamente una instancia de prueba con un mundo descartable. El coordinador recibe una confirmación de coordenadas, sin archivos de terreno. Los chunks pueden existir de antemano. Este piloto no ensambla mundos ni acredita persistencia.
+El mod está desactivado por defecto. En modo piloto solicita hasta 16 chunks del Overworld en las coordenadas de chunk 1022 a 1025 en ambos ejes, uno por tick, mediante la API síncrona del servidor. Puede provocar pausas, cargar vecinos y modificar el mundo. Usar exclusivamente una instancia de prueba con un mundo descartable. El coordinador recibe una confirmación de coordenadas, sin archivos de terreno. Los chunks pueden existir de antemano. La fase E realiza el ensamblado y la verificación por separado.
 
 [Descargar el JAR probado](dist/homelabmesh-0.4.0-alpha.1.jar) · SHA-256 `f4a732014a0f88c2f0257658a3a221b4190741a8ebd719752c34d5697f1a72b3`
 
@@ -111,7 +113,7 @@ Con radio 10 000 hay 1 600 regiones y 1 562 500 chunks. Con tres pesos iguales s
 3. Validar regiones, estructuras compartidas, entidades y puntos de interés frente a una generación local de referencia. Medir tiempo total incluyendo transferencia y ensamblado.
 4. Investigar generación bajo demanda y, por separado, transferencia de autoridad sobre regiones durante la partida.
 
-Nunca ejecutar varios servidores escribiendo en el mismo directorio de mundo. Los generadores pueden producir chunks vecinos fuera de su asignación. El futuro ensamblador deberá rechazar resultados incompletos, duplicados o ajenos a la tarea.
+Nunca ejecutar varios servidores escribiendo en el mismo directorio de mundo. Los generadores pueden producir chunks vecinos fuera de su asignación. El piloto de fase E valida la propiedad de las regiones antes de publicar una copia nueva.
 
 ## Referencias
 

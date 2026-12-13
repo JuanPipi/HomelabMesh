@@ -11,7 +11,7 @@ public final class Mesh {
     static final String HOST = "127.0.0.1";
 
     static final class Queue {
-        private final Deque<RegionPlanner.Task> pending = new ArrayDeque<>();
+        final Deque<RegionPlanner.Task> pending = new ArrayDeque<>();
         private final Map<Long, RegionPlanner.Task> active = new HashMap<>();
         private long sequence;
         int completed;

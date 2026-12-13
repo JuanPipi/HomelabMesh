@@ -8,8 +8,8 @@ import zlib
 import nbtlib
 
 
-def read_chunk(world, x, z):
-    path = world / "region" / f"r.{x // 32}.{z // 32}.mca"
+def read_chunk(world, x, z, kind="region"):
+    path = world / kind / f"r.{x // 32}.{z // 32}.mca"
     if not path.exists():
         return None
     with path.open("rb") as region:

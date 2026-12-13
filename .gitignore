@@ -3,3 +3,4 @@
 .env
 world/
 logs/
+fabric/*.jar

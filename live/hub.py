@@ -39,6 +39,9 @@ class Hub:
         self.groups = set()
         self.attempted = set()
         self.previous = {}
+        self.allowed = None
+        self.playing = set()
+        self.counts = {}
 
     def group(self, point):
         x,z = point
@@ -72,6 +75,10 @@ class Hub:
         if not (0 <= tps <= 20 and 0 <= mspt <= 60000 and 0 <= heap <= 1):
             raise ValueError("invalid metrics")
         self.nodes[name] = (now, tps, mspt, heap)
+        if metrics["players"]:
+            self.playing.add(name)
+        else:
+            self.playing.discard(name)
         if self.follow:
             current = {tuple(p) for p in metrics["players"][:10]}
             previous = self.previous.get(name,set())
@@ -91,6 +98,7 @@ class Hub:
             log("requeue", node=name, point=point, attempt=attempt)
         self.nodes.pop(name, None)
         self.previous.pop(name, None)
+        self.playing.discard(name)
 
     def assign(self, name, now):
         for key, (_,_,deadline) in list(self.leases.items()):
@@ -101,6 +109,8 @@ class Hub:
         busy = {region(p) for _,p,_ in self.leases.values()}
         eligible = {}
         for key,(stamp,tps,mspt,heap) in self.nodes.items():
+            if self.allowed is not None and key not in self.allowed:
+                continue
             if key not in self.leases and now-stamp < 2 and tps >= 15 and mspt < 48 and heap < .89:
                 eligible[key] = mspt + (20-tps)*4 + heap*10
         for point in self.queue:
@@ -137,9 +147,48 @@ class Hub:
         tmp.write_bytes(data)
         tmp.replace(path)
         self.done.add(point)
+        self.counts[name] = self.counts.get(name,0) + 1
         del self.leases[name]
         log("staged", node=name, point=point, size=len(data), sha256=hashlib.sha256(data).hexdigest(),
             block_entities=len(tag.get("block_entities", [])), total=len(self.done))
+
+
+async def compare(hub):
+    """Three disjoint cold zones. Only use on fresh disposable LAN worlds."""
+    nodes = ("phytri","atlas","nexus")
+    follow = hub.follow
+    hub.follow = False
+    try:
+        async with asyncio.timeout(900):
+            while not set(nodes).issubset(hub.nodes):
+                if hub.playing:
+                    return
+                await asyncio.sleep(.5)
+            for n in range(1,4):
+                await asyncio.sleep(3)
+                if hub.playing:
+                    return
+                hub.allowed = set(nodes[:n])
+                targets = {(2512+32*x,2512+64*n+z) for x in range(3) for z in range(3)}
+                start = time.monotonic()
+                before = hub.counts.copy()
+                for point in sorted(targets):
+                    hub.add(point)
+                log("trial",workers=n)
+                async with asyncio.timeout(180):
+                    while not targets.issubset(hub.done):
+                        if hub.playing:
+                            return
+                        await asyncio.sleep(.1)
+                log("result",workers=n,seconds=round(time.monotonic()-start,2),
+                    counts={k:hub.counts.get(k,0)-before.get(k,0) for k in nodes})
+            log("comparison_complete")
+    except TimeoutError:
+        log("comparison_timeout")
+    finally:
+        hub.allowed = None
+        hub.follow = follow
+        log("play_mode")
 
 
 async def main(args):
@@ -212,7 +261,12 @@ async def main(args):
     server = await asyncio.start_server(session,"127.0.0.1",args.port,limit=4*1024*1024)
     log("ready",folder=str(folder))
     async with server:
-        await asyncio.gather(commands(),publisher(),server.serve_forever())
+        tasks = [publisher(),server.serve_forever()]
+        if args.compare:
+            tasks.append(compare(hub))
+        else:
+            tasks.append(commands())
+        await asyncio.gather(*tasks)
 
 
 if __name__ == "__main__":
@@ -222,4 +276,8 @@ if __name__ == "__main__":
     parser.add_argument("--output",type=Path,required=True)
     parser.add_argument("--limit",type=int,default=64)
     parser.add_argument("--follow",action="store_true")
-    asyncio.run(main(parser.parse_args()))
+    parser.add_argument("--compare",action="store_true")
+    args = parser.parse_args()
+    if args.compare and args.limit < 27:
+        parser.error("Comparison requires at least 27 slots")
+    asyncio.run(main(args))

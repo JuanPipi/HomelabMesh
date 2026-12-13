@@ -1,0 +1,178 @@
+"""Single-session LAN pilot for an unprivileged Ubuntu account. Launched by pilot.ps1."""
+import fcntl
+import hashlib
+import ipaddress
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import signal
+import socket
+import subprocess as sp
+import sys
+import tarfile
+import threading
+import time
+import uuid
+import zipfile
+
+
+def fetch(folder, name, pins):
+    url, expected = pins[name]
+    path = folder/name
+    path.parent.mkdir(exist_ok=True)
+    if not path.exists():
+        part = path.with_suffix(".partial")
+        sp.run(["curl","--proto","=https","--proto-redir","=https","-fsSL","--retry","2",
+                "--max-time","240",url,"-o",str(part)], check=True)
+    else:
+        part = path
+    with part.open("rb") as stream:
+        if hashlib.file_digest(stream,"sha256").hexdigest() != expected:
+            raise ValueError("Invalid SHA256: " + name)
+    if part != path:
+        part.replace(path)
+    return path
+
+
+def runtime(root,pins):
+    java = shutil.which("java")
+    if java and re.search(r'version "21[."]',sp.getoutput("java -version")):
+        return java
+    archive = fetch(root,"runtime.tar.gz",pins)
+    target = root / "runtime"
+    target.mkdir(exist_ok=True)
+    with tarfile.open(archive) as jar:
+        jar.extractall(target,filter="data")
+    return str(next(target.glob("*/bin/java")))
+
+
+def free_port(ip,port):
+    with socket.socket() as s:
+        s.bind((ip,port))
+
+
+def properties(cfg):
+    main = cfg["node"]=="phytri"
+    return dict(zip(("server-ip","server-port"),(cfg["ip"],25665) if main else ("127.0.0.1",0))) | {
+        "motd":"HomelabMesh F8 "+cfg["run"],"online-mode":"true","white-list":"true",
+        "enforce-whitelist":"true","enable-rcon":"false","enable-query":"false",
+        "gamemode":"creative","difficulty":"normal","pvp":"false","max-players":1,
+        "view-distance":6,"simulation-distance":4,"level-seed":20261213,
+        "spawn-protection":0,"level-name":"pilot","enable-command-block":"false"}
+
+
+def stop_process(p, game=False):
+    if p is None or p.poll() is not None:
+        return
+    if game:
+        try:
+            p.stdin.write("save-all flush\nstop\n")
+            p.stdin.flush()
+            p.wait(timeout=60)
+            return
+        except (BrokenPipeError,sp.TimeoutExpired):
+            pass
+    p.terminate()
+    p.wait(timeout=60)
+
+
+def run(cfg,pins,sources):
+    os.umask(0o077)
+    node = cfg["node"]
+    main = node=="phytri"
+    if cfg["eula"] is not True or os.geteuid()==0 or platform.machine()!="x86_64":
+        raise SystemExit("Requires EULA acceptance and a non-root x86-64 account")
+    if sys.version_info<(3,12) or (main and sys.version_info[:2]!=(3,12)):
+        raise SystemExit("Need Python 3.12 on primary and >=3.12 on workers")
+    if not ipaddress.IPv4Address(cfg["ip"]).is_private:
+        raise ValueError("Expected LAN IP")
+    if not re.fullmatch("[a-f0-9]{64}",cfg["token"]) or not re.fullmatch("[a-zA-Z0-9_]{1,16}",cfg["player"]):
+        raise ValueError("Invalid player or session key")
+    if not re.fullmatch("[a-f0-9]{16}",cfg["run"]):
+        raise ValueError("Invalid run ID")
+    root=Path.home()/".homelabmesh-f8"
+    root.mkdir(exist_ok=True)
+    guard=(root/"pilot.lock").open("a")
+    fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    free_port(cfg["ip"],25665 if main else 0)
+    if main:
+        free_port("127.0.0.1",29555)
+    ram=int(re.search(r"MemAvailable:\s+(\d+)",Path("/proc/meminfo").read_text())[1])//1024
+    heap={"phytri":4096,"atlas":2304,"nexus":1400}[node]
+    if ram<heap+900 or shutil.disk_usage(root).free<4*1024**3:
+        raise SystemExit(f"Insufficient resources: {ram} MiB available, require {heap+900} and 4 GiB disk")
+    work=root/cfg["run"]
+    work.mkdir()
+    print(f"{node}: {work} | {ram} MiB free | Xmx={heap}M",flush=True)
+    cache=root/"assets"
+    cache.mkdir(exist_ok=True)
+    java=runtime(cache,pins)
+    (work/"mods").mkdir()
+    for name in pins:
+        if name.endswith(".jar"):
+            src=fetch(cache,name,pins)
+            shutil.copyfile(src,work/name)
+    if main:
+        for package in ["numpy.whl","nbtlib.whl"]:
+            with zipfile.ZipFile(fetch(cache,package,pins)) as whl:
+                whl.extractall(work/"deps")
+        for name in ("hub.py","publish.py"):
+            (work/name).write_text(sources[name])
+    (work/"server.properties").write_text("".join(f"{k}={v}\n" for k,v in properties(cfg).items()))
+    allowed=[{"name":cfg["player"],"uuid":str(uuid.UUID(cfg["uuid"]))}] if main else []
+    (work/"whitelist.json").write_text(json.dumps(allowed))
+    (work/"eula.txt").write_text("eula=true\n")
+    env=dict(os.environ,MESH_TOKEN=cfg["token"],MESH_NODE=node,MESH_PORT="29555",MESH_LIVE="DISPOSABLE_WORLD")
+    for k in ["MESH_PILOT","MESH_CACHE","MESH_IMPORT"]:
+        env.pop(k,None)
+    stopping=threading.Event()
+    parent=os.getppid()
+    for sig in (signal.SIGHUP,signal.SIGTERM,signal.SIGINT):
+        signal.signal(sig,lambda *_:stopping.set())
+    hub=game=None
+    try:
+        if main:
+            hub=sp.Popen([sys.executable,"-u","hub.py","--seed","20261213","--output","cache",
+                          "--limit","256","--follow"] + (["--compare"] if cfg.get("compare") else []),cwd=work,stdin=sp.DEVNULL,stdout=sp.PIPE,
+                         env=dict(env,PYTHONPATH=str(work/"deps")),text=True)
+            ready=json.loads(hub.stdout.readline())
+            folder=work/ready["folder"]
+            if cfg["import"]:
+                env.update(MESH_IMPORT="DISPOSABLE_WORLD",MESH_CACHE=str(folder))
+            def telemetry():
+                with (work/"metrics.jsonl").open("w") as out:
+                    for line in hub.stdout:
+                        out.write(line)
+                        out.flush()
+                        r=json.loads(line)
+                        if r["event"]=="metrics":
+                            print(f'{r["node"]}: TPS={r["tps"]:.1f} MSPT={r["mspt"]:.2f} heap={r["heap"]:.0%}',flush=True)
+                        elif r["event"] in ("published","excluded","requeue","trial","result","comparison_complete","comparison_timeout","play_mode"):
+                            print(line.strip(),flush=True)
+            threading.Thread(target=telemetry,daemon=True).start()
+        game=sp.Popen([java,"-Xms512M",f"-Xmx{heap}M","-XX:ActiveProcessorCount=2","-cp","*",
+                       "net.fabricmc.loader.impl.launch.server.FabricServerLauncher","nogui"],
+                      cwd=work,stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.STDOUT,env=env,text=True)
+        def console():
+            with (work/"launch.log").open("w") as log:
+                for line in game.stdout:
+                    log.write(line)
+                    log.flush()
+                    if "Done (" in line:
+                        print("READY "+node+(" "+cfg["ip"]+":25665" if main else ""),flush=True)
+                    elif any(k in line for k in ("ERROR","WARN","[Mesh]","Exception","Starting minecraft")):
+                        print(line.strip(),flush=True)
+        threading.Thread(target=console,daemon=True).start()
+        deadline=time.monotonic()+7200
+        while not stopping.wait(2):
+            if os.getppid()!=parent or (work/"STOP").exists() or time.monotonic()>deadline:
+                break
+            if game.poll() is not None or (hub and hub.poll() is not None):
+                raise RuntimeError("Process exited; inspect launch.log")
+    finally:
+        stop_process(game,True)
+        stop_process(hub)
+        print("Stopped "+node,flush=True)

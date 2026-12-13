@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "homelabmesh",
-  "version": "0.5.0-alpha.1",
+  "version": "0.5.0-alpha.2",
   "name": "HomelabMesh Pilot",
   "environment": "server",
   "mixins": ["mesh.mixins.json"],

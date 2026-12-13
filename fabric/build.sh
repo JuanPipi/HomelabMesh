@@ -36,4 +36,4 @@ timeout 20 java -cp "${cp}pilot.jar:tests" mesh.fabric.PilotTest "$port"
 wait "$pid"
 trap 'rm -rf "$tmp"' EXIT
 grep -Fx 'regions=4 chunks=16 retries=0' log
-mv pilot.jar "$out/homelabmesh-0.5.0-alpha.1.jar"
+mv pilot.jar "$out/homelabmesh-0.5.0-alpha.2.jar"

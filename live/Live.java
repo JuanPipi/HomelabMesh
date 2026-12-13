@@ -21,6 +21,9 @@ public final class Live implements DedicatedServerModInitializer {
     private volatile Thread network;
     private long start = System.nanoTime();
     private int ticks;
+    private final com.sun.management.OperatingSystemMXBean os = (com.sun.management.OperatingSystemMXBean) java.lang.management.ManagementFactory.getOperatingSystemMXBean();
+    private long lastCpu = os.getProcessCpuTime();
+    private long lastSample = System.nanoTime();
 
     @Override public void onInitializeServer() {
         if (!"DISPOSABLE_WORLD".equals(System.getenv("MESH_LIVE"))) return;
@@ -48,6 +51,11 @@ public final class Live implements DedicatedServerModInitializer {
             var m = new JsonObject();
             m.addProperty("tps", Math.min(20, 20e9 / (now - start)));
             m.addProperty("mspt", server.method_54832());
+            long cpu = os.getProcessCpuTime();
+            if (cpu >= lastCpu && lastCpu >= 0 && now > lastSample)
+                m.addProperty("cores", (double)(cpu-lastCpu)/(now-lastSample));
+            lastCpu = cpu;
+            lastSample = now;
             m.addProperty("seed", Long.toString(world.method_8412()));
             var rt = Runtime.getRuntime();
             m.addProperty("heap", (double)(rt.totalMemory() - rt.freeMemory()) / rt.maxMemory());
@@ -116,6 +124,7 @@ public final class Live implements DedicatedServerModInitializer {
                         data.addProperty("node",node);
                         data.addProperty("token",token);
                         data.add("metrics", metrics);
+                        data.addProperty("cpuNs",os.getProcessCpuTime());
                         out.write(data.toString());
                         out.newLine();
                         out.flush();
@@ -123,7 +132,7 @@ public final class Live implements DedicatedServerModInitializer {
                         if (line == null) throw new EOFException();
                         var reply = JsonParser.parseString(line).getAsJsonObject();
                         if (reply.has("id")) data = request(reply);
-                        else { data = new JsonObject(); Thread.sleep(500); }
+                        else { data = new JsonObject(); Thread.sleep(150); }
                     }
                 } catch (InterruptedException e) { throw e; }
                 catch (Exception e) {

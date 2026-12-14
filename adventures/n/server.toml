@@ -1,0 +1,23 @@
+_version = 6
+[server]
+realTimeUpdateDistanceRadiusInChunks = 32
+maxSyncOnLoadRequestDistance = 256
+synchronizeOnLoad = true
+maxGenerationRequestDistance = 256
+sendLevelKeys = true
+generationRequestRateLimit = 2
+syncOnLoadRateLimit = 8
+enableRealTimeUpdates = true
+globalBandwidthLimit = 768
+playerBandwidthLimit = 192
+enableAdaptiveTransferSpeed = true
+[common.multiThreading]
+numberOfThreads = 1
+threadRunTimeRatio = "0.30"
+threadPriority = 3
+[common.worldGenerator]
+limitIfServerUnhealthy = true
+chunkGeneratorMode = "PRE_EXISTING_ONLY"
+generatorPlan = "CHUNKS_ONLY"
+[client.advanced.autoUpdater]
+enableAutoUpdater = false

@@ -1,6 +1,6 @@
 # Homelab Adventures · N
 
-Actualización para G1 con J–M, Java 21 y Fabric 1.21.1. Homelab-N.ps1 contiene N.ps1 y las fuentes Python y TOML codificadas en base64 para usar una sola descarga. No incluye JAR. El servidor descarga Distant Horizons 3.4.1 desde Modrinth y verifica su SHA-256. El cliente requiere el mismo JAR de G1 y una primera ejecución para crear su TOML.
+Actualización para G1 con J–M, Java 21 y Fabric 1.21.1. Homelab-N.ps1 contiene N.ps1 y las fuentes Python y TOML codificadas en base64 para usar una sola descarga. No incluye JAR. El servidor descarga Distant Horizons 3.4.1 desde Modrinth y verifica su SHA-256. El cliente identifica el mod por fabric.mod.json, conserva una copia verificada o descarga la versión fijada. Guarda los duplicados y las versiones anteriores en Homelab-N-backups dentro del perfil. Si falta el TOML o no tiene las claves esperadas, prepara una configuración nueva y conserva el archivo anterior si existía.
 
 Cerrá el juego y dejá el servidor encendido y vacío. Usá Windows PowerShell 5.1 con una identidad SSH ya verificada. Reemplazá el ejemplo por tu usuario y la IP LAN. Si no detecta una única instancia, elegí la carpeta que contiene mods y config.
 
@@ -25,4 +25,4 @@ El servicio J–M mantiene 120 segundos sin jugadores, pausa automática y reser
 .\Homelab-N.ps1 -Primary usuario@192.168.1.10 -Action Undo
 ```
 
-Undo requiere el servidor vacío y activo. Retira el mod y su TOML, devuelve la difusión al 100 % y restaura el cálculo J–M anterior. Conserva las bases de datos DH y el progreso del mundo. Para deshacer el cambio local cerrá Minecraft y restaurá la copia .bak que imprimió el instalador como config/DistantHorizons.toml.
+Undo requiere el servidor vacío y activo. Retira el mod y su TOML, devuelve la difusión al 100 % y restaura el cálculo J–M anterior. Conserva las bases de datos DH y el progreso del mundo. Para deshacer el cambio local cerrá Minecraft y restaurá el TOML anterior de la carpeta de respaldo indicada. Si cambió el JAR, apartá el nuevo antes de restaurar una única versión compatible desde ese respaldo.

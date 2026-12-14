@@ -29,14 +29,67 @@ function Resolve-GameProfile {
 }
 if($Action -in @('Install','Client')){
  $dir=Resolve-GameProfile
+ if((Split-Path -Leaf $dir) -eq 'mods'){$dir=Split-Path -Parent $dir}
+ $modsDir=Join-Path $dir 'mods'
+ if(!(Test-Path -LiteralPath $modsDir -PathType Container)){throw "Missing mods folder in $dir"}
+ Add-Type -AssemblyName System.IO.Compression.FileSystem
+ $expected='8aa2776478dbd6b1a7c549efb09f2ced757dc22acdbc11a3893e7a402b2860d3'
+ $fileName='DistantHorizons-3.4.1-1.21.1-fabric-neoforge.jar'
+ $target=Join-Path $modsDir $fileName
+ $keep=$null
+ $old=@()
+ foreach($jar in Get-ChildItem -LiteralPath $modsDir -Filter '*.jar' -File -Force){
+   $isDH=$false
+   $zip=[IO.Compression.ZipFile]::OpenRead($jar.FullName)
+   try{
+     $entry=$zip.GetEntry('fabric.mod.json')
+     if($null -ne $entry -and $entry.Length -le 2097152){
+       $reader=New-Object IO.StreamReader($entry.Open())
+       try{$metadata=$reader.ReadToEnd()}finally{$reader.Dispose()}
+       if($metadata -match '"id"\s*:\s*"distanthorizons"'){
+         $isDH=($metadata | ConvertFrom-Json).id -eq 'distanthorizons'
+       }
+     }
+   }finally{$zip.Dispose()}
+   if(!$isDH){continue}
+   $digest=(Get-FileHash -LiteralPath $jar.FullName -Algorithm SHA256).Hash
+   Write-Host "DH: $($jar.Name) SHA256 $digest"
+   if(!$keep -and $digest -eq $expected){$keep=$jar.FullName}else{$old+=$jar.FullName}
+ }
+ if(!$keep -and (Test-Path -LiteralPath $target) -and $old -notcontains $target){throw "Unrecognized file preserved: $target"}
+ $backup=Join-Path $dir ('Homelab-N-backups/'+[Guid]::NewGuid().ToString('N'))
+ [void][IO.Directory]::CreateDirectory($backup)
+ $stage=Join-Path $backup 'download.partial'
+ if(!$keep){
+   Write-Host 'Downloading Distant Horizons 3.4.1 from Modrinth...'
+   [Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+   Invoke-WebRequest -UseBasicParsing -Uri "https://cdn.modrinth.com/data/uCdwusMi/versions/BoqqUsRP/$fileName" -OutFile $stage -TimeoutSec 180
+   if((Get-FileHash -LiteralPath $stage -Algorithm SHA256).Hash -ne $expected){throw 'DH download integrity error'}
+ }
  $p=Join-Path $dir 'config/DistantHorizons.toml'
- $mods=@(Get-ChildItem -LiteralPath "$dir/mods" -File -Filter '*.jar'|Where-Object Name -match 'distant.*horizon')
- if($mods.Count -ne 1 -or (Get-FileHash -LiteralPath $mods[0].FullName).Hash -ne '8aa2776478dbd6b1a7c549efb09f2ced757dc22acdbc11a3893e7a402b2860d3'){throw 'Expected G1 Distant Horizons 3.4.1 for 1.21.1'}
- $s=[IO.File]::ReadAllText($p)
+ $s=''
+ if([IO.File]::Exists($p)){$s=[IO.File]::ReadAllText($p)}
  $map=@{numberOfThreads='3';lodChunkRenderDistanceRadius="$Radius";enableVanillaFog='false';enableDhFog='false';rendererMode='"DEFAULT"';enableAutoUpdater='false'}
  foreach($key in $map.Keys){
    $re=[regex]('(?m)^([ \t]*'+$key+'[ \t]*=[ \t]*)[^\r\n]+')
-   if($re.Matches($s).Count -ne 1){throw "Unexpected DH configuration at $key"}
+ if($re.Matches($s).Count -ne 1 -or $s -notmatch '(?m)^_version\s*=\s*6\s*$'){
+   Write-Host 'Using fresh DH v6 configuration. Previous settings will be backed up.'
+   $s=@"
+_version = 6
+[common.multiThreading]
+numberOfThreads = 3
+[client.advanced.autoUpdater]
+enableAutoUpdater = false
+[client.advanced.debugging]
+rendererMode = "DEFAULT"
+[client.advanced.graphics.quality]
+lodChunkRenderDistanceRadius = $Radius
+[client.advanced.graphics.fog]
+enableVanillaFog = false
+enableDhFog = false
+"@
+   break
+ }
    $s=$re.Replace($s,('${1}'+$map[$key]))
  }
  Write-Host "Client profile: $dir"
@@ -57,10 +110,31 @@ if($Action -ne 'Client'){
  if($LASTEXITCODE){throw 'Check G1 output. Client unchanged.'}
 }
 if($Action -in @('Install','Client')){
- $tmp="$p.$([Guid]::NewGuid().ToString('N'))"
+ [void][IO.Directory]::CreateDirectory((Split-Path -Parent $p))
+ $tmp=Join-Path $backup 'prepared.toml'
  [IO.File]::WriteAllText($tmp,$s,(New-Object Text.UTF8Encoding($false)))
- [IO.File]::Replace($tmp,$p,"$tmp.bak")
- Write-Host "DH $Radius. Client backup: $tmp.bak"
+ $moved=@()
+ $added=$false
+ try{
+   foreach($src in $old){
+     $dest=Join-Path $backup ([IO.Path]::GetFileName($src))
+     [IO.File]::Move($src,$dest)
+     $moved+=$src
+   }
+   if(!$keep){
+     [IO.File]::Move($stage,$target)
+     $added=$true
+     $keep=$target
+   }
+   if((Get-FileHash -LiteralPath $keep -Algorithm SHA256).Hash -ne $expected){throw 'Client JAR verification failed'}
+   if([IO.File]::Exists($p)){[IO.File]::Replace($tmp,$p,(Join-Path $backup 'DistantHorizons.toml'))}
+   else{[IO.File]::Move($tmp,$p)}
+ }catch{
+   if($added){[IO.File]::Move($target,$stage)}
+   foreach($src in $moved){[IO.File]::Move((Join-Path $backup ([IO.Path]::GetFileName($src))),$src)}
+   throw
+ }
+ Write-Host "DH 3.4.1 OK. Radius $Radius. Backup: $backup"
 }
 
 if($Action -eq 'Install' -and $Measure){

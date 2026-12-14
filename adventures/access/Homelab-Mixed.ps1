@@ -1,0 +1,129 @@
+param([Parameter(Mandatory)][string]$Primary,[string[]]$Offline=@(),[string[]]$Premium=@())
+$ErrorActionPreference='Stop'
+if($Primary -cnotmatch '^[a-z_][a-z0-9_-]*@192[.]168[.]\d{1,3}[.]\d{1,3}\z'){throw 'Revisar destino LAN'}
+foreach($n in ($Offline+$Premium)){if($n -cnotmatch '^[A-Za-z0-9_]{3,16}\z'){throw 'Nombre invalido'}}
+$code=@'
+import os,sys,json,re,hashlib,subprocess as sp,shutil,time,uuid,tempfile,fcntl
+from pathlib import Path as P
+from urllib.request import urlopen
+from urllib.error import HTTPError
+os.umask(0o077)
+os.chdir(P.home()/'homelab-adventures-g')
+lock=open('.mixed.lock','a')
+fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+def check(ok,msg):
+ if not ok:raise RuntimeError(msg)
+unit='homelab-adventures.service'
+def ctl(action):
+ sp.run(['systemctl','--user',action,unit],check=True)
+def props(p):
+ return dict(l.split('=',1) for l in p.read_text().splitlines() if '=' in l and not l.startswith('#'))
+def empty():
+ check(P('ready').exists() and P('commands.pipe').is_fifo(),'Esperar a que inicie Minecraft')
+ with P('logs/latest.log').open() as log:
+  log.seek(0,2)
+  fd=os.open('commands.pipe',os.O_WRONLY|os.O_NONBLOCK|os.O_NOFOLLOW)
+  try:os.write(fd,b'list\n')
+  finally:os.close(fd)
+  for i in range(40):
+   time.sleep(.25)
+   m=re.search(r'Server thread/INFO\]: There are (\d+) of a max of \d+ players online:',log.read())
+   if m:
+    check(m[1]=='0','Hay jugadores conectados. Sali del juego.')
+    return
+  raise RuntimeError('Sin confirmacion de jugadores')
+def write(p,b):
+ with tempfile.NamedTemporaryFile(dir=p.parent,delete=False) as f:f.write(b)
+ os.replace(f.name,p)
+def ident(name,kind):
+ check(re.fullmatch('[A-Za-z0-9_]{3,16}',name),'Nombre invalido')
+ try:
+  with urlopen('https://api.minecraftservices.com/minecraft/profile/lookup/name/'+name,timeout=15) as r:
+   d=json.load(r)
+ except HTTPError as e:
+  if e.code!=404 or kind!='offline':raise
+  return str(uuid.UUID(bytes=hashlib.md5(('OfflinePlayer:'+name).encode()).digest(),version=3))
+ check(kind=='premium' and d['name']==name,'Nombre ocupado o mayusculas incorrectas: '+name)
+ return str(uuid.UUID(d['id']))
+def main():
+ jar=P('mods/easyauth.jar')
+ cfg=P('config/EasyAuth')
+ wl=P('whitelist.json')
+ server=P('server.properties')
+ h='d38d7a9faf3ab446be4f1d073b92bd20669dd49d6bb7b5f89e8cf939671bf318'
+ settings={'main.conf': 'premium-auto-login=true\noffline-by-default=false\nfloodgate-auto-login=false\nsession-timeout=-1\nmax-login-tries=3\nkick-timeout=60\nreset-login-attempts-timeout=120\nenable-global-password=false\nsingle-use-global-password=false\nhide-player-coords=false\nvanish-until-auth=true\nworld-spawn {\n    dimension="minecraft:overworld"\n    x=0.0\n    y=64.0\n    z=0.0\n    yaw=0\n    pitch=0\n}\ndebug=false\nconfig-version=8\n', 'extended.conf': 'allow-chat=false\nallow-commands=false\nallowed-commands=[]\nallow-movement=false\nallow-block-interaction=false\nallow-entity-interaction=false\nallow-block-breaking=false\nallow-entity-attacking=false\nallow-item-dropping=false\nallow-item-moving=false\nallow-item-using=false\nallow-custom-packets-for-non-op=false\nallow-custom-packets=false\nallowed-custom-packets=[]\nallow-all-packets=false\nhide-inventory=true\nplayer-invulnerable=true\nplayer-ignored=true\nteleportation-timeout-ms=20\naliases {\n    login=true\n    register=true\n}\ntry-portal-rescue=true\nmin-password-length=12\nmax-password-length=-1\nusername-regexp="^[a-zA-Z0-9_]{3,16}$"\nfloodgate-bypass-regex=true\nprevent-another-location-kick=true\nforced-offline-uuid=false\nskip-all-auth-checks=false\nskip-all-auth-checks-not-for-registered-players=true\nskip-all-auth-checks-not-for-operators=true\nallow-case-insensitive-username=false\nauthentication-prompt-interval=10\nmojang-api-settings {\n    url="https://api.minecraftservices.com/minecraft/profile/lookup/name/"\n    connection-timeout=5000\n    read-timeout=5000\n}\nlog-player-registration=false\nlog-player-login=false\nprevent-offline-players-with-online-usernames=true\ncheck-offline-players-with-online-usernames=false\nip-limit {\n    enabled=false\n    max-accounts-per-ip=2\n    block-excess-registration=true\n    notify-admins=true\n    exempt-ips=[\n        "127.0.0.1",\n        localhost\n    ]\n    cache-expiry-seconds=300\n    max-concurrent-sessions-per-ip=-1\n    exempt-online-players=false\n}\n'}
+ for k,v in {'online-mode':'true','white-list':'true','enforce-whitelist':'true','server-port':'25666','level-name':'world'}.items():
+  check(props(server).get(k)==v,'Revisar '+k)
+ people=json.loads(wl.read_text())
+ check(people and all(uuid.UUID(p['uuid']).version==4 for p in json.loads(P('ops.json').read_text())),'Revisar acceso y operadores')
+ check(not any(p!=jar and 'easyauth' in p.name.lower() for p in P('mods').glob('*.jar')),'EasyAuth duplicado')
+ fresh=not jar.exists()
+ if fresh:
+  check(not cfg.exists() and not P('EasyAuth').exists(),'Ya existen datos de EasyAuth')
+  check(all(uuid.UUID(p['uuid']).version==4 for p in people),'Revisar lista premium')
+  print('Descargando EasyAuth 3.4.4')
+  with urlopen('https://cdn.modrinth.com/data/aZj58GfX/versions/bga5lUKd/easyauth-mc1.21-3.4.4.jar',timeout=120) as r:b=r.read()
+ else:b=jar.read_bytes()
+ check(hashlib.sha256(b).hexdigest()==h,'SHA-256 EasyAuth incorrecto')
+ for kind,names in zip(['offline','premium'],sys.argv[1:]):
+  for name in filter(None,names.split(',')):
+   uid=ident(name,kind)
+   matches=[p for p in people if p['name'].lower()==name.lower() or p['uuid']==uid]
+   row={'uuid':uid,'name':name}
+   if matches:check(matches==[row],'Conflicto de identidad')
+   else:people.append(row)
+ def verify():
+  for path,key,value in [('main','premium-auto-login','true'),('main','session-timeout','-1'),('main','offline-by-default','false'),('extended','forced-offline-uuid','false'),('extended','prevent-offline-players-with-online-usernames','true'),('extended','min-password-length','12')]:
+   check(props(cfg/(path+'.conf')).get(key)==value,'Revisar '+key)
+ if not fresh:
+  verify()
+  if people==json.loads(wl.read_text()):
+   check(P('ready').exists() and '[EasyAuth]: EasyAuth mod' in P('logs/latest.log').read_text(errors='replace'),'Comprobar arranque')
+   print('EasyAuth ya instalado');return
+ check(shutil.disk_usage('.').free>5*2**30,'Poco disco')
+ empty()
+ backup=P('backups')/('mixed-'+uuid.uuid4().hex)
+ backup.mkdir(parents=True)
+ print('Guardando y reiniciando. Backup',backup)
+ ctl('stop')
+ changed=False
+ try:
+  check(not P('ready').exists(),'Servicio aun activo')
+  for p in (server,wl,P('ops.json')):shutil.copy2(p,backup/p)
+  check((backup/wl).read_bytes()==wl.read_bytes(),'Backup incompleto')
+  changed=True
+  if fresh:
+   cfg.mkdir()
+   for k,v in settings.items():write(cfg/k,v.encode())
+   write(jar,b)
+  s,n=re.subn('(?m)^enforce-secure-profile=.*$','enforce-secure-profile=false',server.read_text())
+  check(n==1,'Revisar enforce-secure-profile')
+  write(server,s.encode())
+  write(wl,json.dumps(people).encode())
+  ctl('start')
+  for i in range(300):
+   time.sleep(2)
+   if P('ready').exists():
+    log=P('logs/latest.log').read_text(errors='replace')
+    check('[EasyAuth]: EasyAuth mod' in log and 'easyauth 3.4.4' in log and 'Done (' in log,'EasyAuth no confirmado')
+    verify()
+    check(json.loads(wl.read_text())==people,'Verificar whitelist')
+    print('OK EasyAuth 3.4.4, lista privada:',[p['name'] for p in people]);return
+  raise RuntimeError('Timeout')
+ except BaseException:
+  if changed:
+   ctl('stop')
+   for p in (server,wl):write(p,(backup/p).read_bytes())
+   if fresh:
+    for p in (jar,cfg,P('EasyAuth')):
+     if p.exists():p.rename(backup/('failed-'+str(p).replace('/','-')))
+  ctl('start')
+  print('Se solicito arranque anterior')
+  raise
+if __name__=='__main__':main()
+'@
+$off=$Offline -join ','
+$paid=$Premium -join ','
+$cmd="base64 -di | systemd-run --user --pipe --wait --collect /usr/bin/python3 -I -u - '$off' '$paid'"
+[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($code)) | & ssh.exe -T -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 $Primary $cmd
+if($LASTEXITCODE -ne 0){throw 'Revisar la salida de PHYTRI'}

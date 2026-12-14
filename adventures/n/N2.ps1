@@ -40,7 +40,8 @@ def snapshot():
     parent=unit('homelab-adventures','MainPID')
     tasks={}
     try:
-        for pid in P('/proc',parent,'task',parent,'children').read_text().split():
+        if not parent.isdigit() or int(parent)<1:return time.monotonic(),tasks
+        for pid in sp.run(['ps','--ppid',parent,'-o','pid='],capture_output=True,text=True).stdout.split():
             root=P('/proc',pid)
             if (root/'comm').read_text().strip()!='java':continue
             for stat in (root/'task').glob('*/stat'):
